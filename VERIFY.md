@@ -1,11 +1,11 @@
-# Verifying SteedCheck 1.3.0
+# Verifying SteedCheck 1.3.1
 
-This page identifies the original Windows distribution for the source at [v1.3.0](https://github.com/kdouni00/SteedCheck/tree/v1.3.0). The two hashes below apply to the player download and the executable inside it. GitHub generates its own source archives separately.
+This page identifies the original Windows distribution for the source at [v1.3.1](https://github.com/kdouni00/SteedCheck/tree/v1.3.1). The two hashes below apply to the player download and the executable inside it. GitHub generates its own source archives separately.
 
 | File | SHA-256 |
 | --- | --- |
-| SteedCheck-v1.3.0.zip | `538F4699F64D36A5819B141A0A8F35E3001FF5187F643708EF081F70A105DC12` |
-| SteedCheck.exe | `9D9B4965C95E5AC7ED161975903ADB8D46008BB7DA85DBD66D6FD3186C2657F2` |
+| SteedCheck-v1.3.1.zip | `330967D38E3EDF4741A51E0C389DA252C46894E93DF067BFC474B9F9F006C561` |
+| SteedCheck.exe | `D54CF432E51B376B38F884299AACB5E511B1FD25811828811B16E346E07D97BE` |
 
 ## Compare without running the application
 
@@ -14,9 +14,9 @@ This page identifies the original Windows distribution for the source at [v1.3.0
 3. Run the checks below. The first command prints the distribution archive's raw hash. Check it against the table. The second check verifies the original executable hash and compares the rebuilt file to it.
 
 ```powershell
-$archive = '..\SteedCheck-v1.3.0.zip'
+$archive = '..\SteedCheck-v1.3.1.zip'
 Get-FileHash -LiteralPath $archive -Algorithm SHA256
-.\Verification\VerifyBinary.ps1 -Archive $archive -Rebuilt (Resolve-Path .\SteedCheck.exe).Path -Expected '9D9B4965C95E5AC7ED161975903ADB8D46008BB7DA85DBD66D6FD3186C2657F2'
+.\Verification\VerifyBinary.ps1 -Archive $archive -Rebuilt (Resolve-Path .\SteedCheck.exe).Path -Expected 'D54CF432E51B376B38F884299AACB5E511B1FD25811828811B16E346E07D97BE'
 ```
 
 The [comparison script](Verification/VerifyBinary.ps1) reads the PE and .NET metadata as data. It does not launch either executable. It checks that the distribution contains exactly SteedCheck.exe and README.md, then compares the full executable images in memory after excluding three compiler-generated fields.

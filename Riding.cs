@@ -130,8 +130,10 @@ internal sealed partial class Compatibility {
                 Fields(n,"ID","Type","Duration","CurrentTime","TimeRemaining","BlendTime");
                 Layout(inputs==7 && outputs==1 && n["Duration"].Num==-1 && n["CurrentTime"].Num==-1 && n["TimeRemaining"].Num==-1);
                 Layout(n["BlendTime"].Type==6 && n["BlendTime"].Value.Length==4);
+                float blend=BitConverter.ToSingle(n["BlendTime"].Value,0);
+                Layout(!float.IsNaN(blend) && !float.IsInfinity(blend));
                 expects=new[]{"AnimationSimpleName","Bool","Float","Float","Bool","Bool","Bool","LocalPose"};break;
-            case "GrannyNode_Blend":Fields(n,"ID","Type","Curve");Layout(inputs==3 && outputs==1);expects=new[]{"Float","LocalPose","LocalPose","LocalPose"};break;
+            case "GrannyNode_Blend":Fields(n,"ID","Type","Curve");Layout(inputs==3 && outputs==1 && n["Curve"].Type==23 && n["Curve"].Text.Length<=1024);expects=new[]{"Float","LocalPose","LocalPose","LocalPose"};break;
             case "GrannyNode_GetSlotAnimationPose":Fields(n,"ID","Type","MainSequence");Layout(inputs==0 && outputs==1 && n["MainSequence"].Num==0 && slot);expects=new[]{"LocalPose"};break;
             case "GenomeAnimationNode_GetRestPose":Fields(n,"ID","Type");Layout(inputs==0 && outputs==1);expects=new[]{"LocalPose"};break;
             case "GrannyNode_LocalToTransformedLocal":Fields(n,"ID","Type");Layout(inputs==1 && outputs==1);expects=new[]{"LocalPose","LocalPose"};break;
@@ -207,7 +209,8 @@ internal sealed partial class Compatibility {
         var path=seq.Group("CallPath").Single();Layout(path.Fields.Count==0 && path.Kids.Count==1);
         var branch=path.Group("Branches").Single();
         Fields(branch,"CodePage","FunctionPatchTable","CodePageDebug","FunctionPatchTableDebug");
-        Layout(branch.Kids.Count==0 && branch["FunctionPatchTable"].Value.Length==0 && branch["FunctionPatchTableDebug"].Value.Length==0);
+        Layout(branch.Kids.Count==0 && branch["FunctionPatchTable"].Type==25 && branch["FunctionPatchTableDebug"].Type==25 &&
+            branch["FunctionPatchTable"].Value.Length==0 && branch["FunctionPatchTableDebug"].Value.Length==0);
         var binding=seq.Group("Slots").Single();Fields(binding,"Slots");
         Layout(binding["Slots"].Text=="RP_Mount" && binding.Kids.Count==0);
         var normal=new HashSet<int>();var debug=new HashSet<int>();

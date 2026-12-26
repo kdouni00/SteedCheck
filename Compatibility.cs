@@ -94,7 +94,9 @@ internal sealed partial class Compatibility {
         // the riding extension retain their own opaque instruction streams.
         int normal=0,debug=0;
         foreach(var f in dst.All()){
-            if(f.Name=="Object" && f.Type==2){
+            if(f.Name=="Object" && f.Type!=2){
+                Bin.Need((f.Type==22 && f.Text.Length<=1024) || (f.Type==6 && f.Value.Length==4));
+            }else if(f.Name=="Object"){
                 int id=f.Num;
                 Require(id==-1 || (id>=0?id<into[0].Length:id+32768<into[1].Length),
                     "蓝图含无效变量引用。","Variable reference out of range.");
@@ -102,7 +104,7 @@ internal sealed partial class Compatibility {
                 Require(f.Num>=0 && f.Num<into[3].Length,"蓝图含无效序列引用。","Sequence reference out of range.");
             }else if(f.Name==Pages[0] || f.Name==Pages[1]){
                 byte[] p=f.Value;
-                Require(p.Length>=2 && p.Length%2==0 && Bin.H(p,p.Length-2)==0,
+                Require(f.Type==25 && p.Length>=2 && p.Length%2==0 && Bin.H(p,p.Length-2)==0,
                     "指令流缺少有效结尾。","Invalid instruction stream terminator.");
                 if(f.Name==Pages[0])normal++;else debug++;
             }
@@ -125,8 +127,11 @@ internal sealed partial class Compatibility {
     static void CheckSymbol(Node n,HashSet<string> names,HashSet<Guid> ids){
         var type=n["Type"];Bin.Need(type.Type==1 && type.Value.Length==1);
         var name=n.Get("Name");var id=n.Get("ID");
-        if(name!=null && name.Text.Length!=0)
-            Require(names.Add(name.Text),"变量重名："+name.Text,"Duplicate variable: "+name.Text);
+        if(name!=null){
+            Bin.Need(name.Value.Length<=4096);
+            string symbol=name.Text;
+            if(symbol.Length!=0)Require(names.Add(symbol),"变量重名。","Duplicate variable.");
+        }
         if(id!=null){
             Bin.Need(id.Type==31 && id.Value.Length==16);
             Require(ids.Add(new Guid(id.Value)),"存在重复的变量标识。","Variable ID collision.");
@@ -145,6 +150,7 @@ internal sealed partial class Compatibility {
     void Append(int g){
         int index=dst.Kids.FindLastIndex(n=>n.Name==Sections[g]);
         Bin.Need(index>=0);
+        var additions=new List<Node>();
         for(int i=Cuts[g];i<from[g].Length;i++){
             Node n=from[g][i].Copy();
             var f=n[IndexKey(g)];
@@ -156,8 +162,9 @@ internal sealed partial class Compatibility {
                 f.Num+=shift[g];
             }
             foreach(var a in n.All())if(a.Name=="Object")a.Num=Map(a.Num);
-            dst.Kids.Insert(++index,n);
+            additions.Add(n);
         }
+        dst.Kids.InsertRange(index+1,additions);
     }
     static void Conflict(int seq){
         throw new InvalidDataException(AppCore.T("双方都改动了序列 "+seq+"，无法无损合并。",
@@ -167,7 +174,8 @@ internal sealed partial class Compatibility {
     // output and original slots. Extra independent slots remain attached.
     void CheckMain(){
         var host=into[3][0].Copy();
-        foreach(var n in host.Group("Slots").Skip(Slots).ToArray())host.Kids.Remove(n);
+        int keep=Slots;
+        host.Kids.RemoveAll(n=>n.Name=="Slots" && --keep<0);
         if(!cleanMain.Same(host))Conflict(0);
     }
     void PatchIdle(){

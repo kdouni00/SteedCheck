@@ -1,4 +1,4 @@
-# SteedCheck 1.3.0
+# SteedCheck 1.3.1
 
 SteedCheck helps players of [Find Steed](https://www.nexusmods.com/baldursgate3/mods/27081) check for a shared character animation conflict in Baldur's Gate 3. It runs offline on 64-bit Windows. The interface supports English and Simplified Chinese.
 
@@ -6,17 +6,24 @@ SteedCheck helps players of [Find Steed](https://www.nexusmods.com/baldursgate3/
 
 > **Scanning is read-only. Merging is irreversible.** Confirming a merge replaces your local Find Steed package and changes its name. SteedCheck keeps no backup. To restore the original, remove the Compatible Version and reinstall Find Steed from [Main Files](https://www.nexusmods.com/baldursgate3/mods/27081?tab=files).
 
-This tag preserves the source for the original 1.3.0 submission (Nexus file 140365) for review. The original archive was quarantined by Nexus Mods. This revision can include backup files in a scan and does not fully validate the identity of the second package. Use this tag for comparison and review.
+## Changes in 1.3.1
+
+- Ignore backup files such as `example.pakbackup` even when the Windows file search returns them.
+- Check each matching module’s folder and UUID against the active profile. Refuse ambiguous inputs and changes made after the scan.
+- Limit XML depth, decompression sizes and graph parsing work.
+- Keep the original and staging files locked during the write. Verify the output before retiring the original, and stop if the destination already exists.
+
+For the earlier submission, see [v1.3.0](https://github.com/kdouni00/SteedCheck/tree/v1.3.0). The two tags contain version-specific source, build scripts and tests.
 
 ## Build from source
 
 You need Windows x64, PowerShell and .NET Framework 4.8. The build uses the Framework64 C# compiler installed with Windows. No game files, mod packages, package restore or administrator privileges are required to compile.
 
-1. Download the [v1.3.0 source ZIP](https://github.com/kdouni00/SteedCheck/archive/refs/tags/v1.3.0.zip) and extract it into an empty directory, or clone the exact tag with Git.
+1. Download the [v1.3.1 source ZIP](https://github.com/kdouni00/SteedCheck/archive/refs/tags/v1.3.1.zip) and extract it into an empty directory, or clone the exact tag with Git.
 
    ```powershell
-   git clone --branch v1.3.0 --depth 1 https://github.com/kdouni00/SteedCheck.git SteedCheck-1.3.0
-   Set-Location .\SteedCheck-1.3.0
+   git clone --branch v1.3.1 --depth 1 https://github.com/kdouni00/SteedCheck.git SteedCheck-1.3.1
+   Set-Location .\SteedCheck-1.3.1
    ```
 
 2. Open PowerShell in the directory containing [build.ps1](build.ps1). Check for the compiler and run the build.
@@ -52,5 +59,7 @@ Public/Shared/Assets/Blueprints/Characters_Common.lsbc
 ```
 
 The merge changes the shared character graph, the Find Steed display name and package priority. It leaves the other package, load order and saves unchanged. It cannot detect loose files, conflicts at other paths or missing menu actions. Passing the structural checks does not guarantee every animation or multiplayer combination will work.
+
+Use a local fixed drive. Redirected paths, a read-only Find Steed package or multiple hard links to that package can prevent a merge. After an interruption, check that only one Find Steed package remains enabled before starting the game.
 
 This repository contains the utility’s source and tests. No game assets, mod packages, player profiles or compiled binaries are included.

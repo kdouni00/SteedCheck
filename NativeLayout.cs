@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Security.Cryptography;
 
 namespace SteedBuilder {
 internal static class NativeLayout {
@@ -18,9 +19,12 @@ internal static class NativeLayout {
         foreach(var child in n.Kids)Encode(w,child,false);
     }
     internal static string Signature(Node root){
-        using(var buffer=new MemoryStream())
+        using(var sha=SHA256.Create())
+        using(var hashing=new CryptoStream(Stream.Null,sha,CryptoStreamMode.Write))
+        using(var buffer=new BufferedStream(hashing,65536))
         using(var w=new BinaryWriter(buffer,Encoding.UTF8,true)){
-            Encode(w,root,true);w.Flush();return Bin.Hash(buffer.ToArray());
+            Encode(w,root,true);w.Flush();hashing.FlushFinalBlock();
+            return BitConverter.ToString(sha.Hash).Replace("-","");
         }
     }
 }

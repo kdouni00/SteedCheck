@@ -7,10 +7,11 @@ using System.Text;
 using System.Xml.Linq;
 namespace SteedBuilder {
 internal class Item {
-    internal string Path,Name,Module,Note,PackageStamp;
+    internal string Path,Name,Module,Note,PackageStamp,DirectoryStamp,MetadataStamp;
+    internal Guid ModuleId;
     internal bool? Enabled;
-    internal bool IsSteed,Marked,Unreadable;
-    internal int Modules,Priority;
+    internal bool IsSteed,Marked,Unreadable,Protected;
+    internal int Priority;
 }
 internal class Scan {
     internal string Folder,Profile;
@@ -32,21 +33,21 @@ internal static class AppCore {
     internal static bool Chinese=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="zh";
     internal static string T(string zh,string en){return Chinese?zh:en;}
     static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    internal static readonly string Folder=System.IO.Path.Combine(Local,"Larian Studios","Baldur's Gate 3","Mods");
+    internal static readonly string Folder=String.IsNullOrWhiteSpace(Local)?"":System.IO.Path.Combine(Local,"Larian Studios","Baldur's Gate 3","Mods");
+    internal static Scan ScanInstalled(){
+        Bin.Need(!String.IsNullOrEmpty(Folder));
+        return Find(Folder,Path.Combine(Folder,"..","PlayerProfiles","Public","modsettings.lsx"));
+    }
     static XDocument CheckModule(byte[] content,out XElement title){
-        Bin.Need(content.Length<=1024*1024);
-        using(var xml=System.Xml.XmlReader.Create(new MemoryStream(content,false),new System.Xml.XmlReaderSettings {
-            DtdProcessing=System.Xml.DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=1024*1024
-        })) {
-            var doc=XDocument.Load(xml,LoadOptions.PreserveWhitespace);
-            var module=doc.Descendants("node").Single(n=>(string)n.Attribute("id")=="ModuleInfo");
-            foreach(string key in new[]{"UUID","Folder","Name","Version64"})
-                Bin.Need(module.Elements("attribute").Count(x=>(string)x.Attribute("id")==key)==1);
-            Bin.Need(Field(module,"Folder")=="RideProbe" && String.Equals(Field(module,"UUID"),ModuleId,StringComparison.OrdinalIgnoreCase));
-            title=module.Elements("attribute").Single(x=>(string)x.Attribute("id")=="Name");
-            Bin.Need(!String.IsNullOrWhiteSpace((string)title.Attribute("value")));
-            return doc;
-        }
+        var doc=ModuleData.Read(content,false);
+        var module=ModuleData.Module(doc);
+        Bin.Need(ModuleData.Identity(module,"RideProbe")==new Guid(ModuleId));
+        Bin.Need(ModuleData.Field(module,"Folder")=="RideProbe");
+        long version;
+        Bin.Need(Int64.TryParse(ModuleData.Field(module,"Version64"),out version) && version>0);
+        Bin.Need(ModuleData.Field(module,"Name").Length<=512);
+        title=module.Elements("attribute").Single(x=>(string)x.Attribute("id")=="Name");
+        return doc;
     }
     internal static byte[] Label(byte[] meta) {
         XElement title,check;
@@ -64,28 +65,6 @@ internal static class AppCore {
             return result;
         }
     }
-    static string Field(XElement e,string key) {
-        var a=e.Elements("attribute").FirstOrDefault(x=>(string)x.Attribute("id")==key);
-        return a==null?null:(string)a.Attribute("value");
-    }
-    static Dictionary<string,string> Enabled(string file,out string stamp){
-        stamp=null;
-        if(!File.Exists(file) || new FileInfo(file).Length>16000000)return null;
-        byte[] content=File.ReadAllBytes(file);
-        stamp=Bin.Hash(content);
-        var result=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        using(var xml=System.Xml.XmlReader.Create(new MemoryStream(content,false),new System.Xml.XmlReaderSettings {
-            DtdProcessing=System.Xml.DtdProcessing.Prohibit,XmlResolver=null,CloseInput=true,MaxCharactersInDocument=16000000
-        })) {
-            foreach(var e in XDocument.Load(xml).Descendants("node").Where(n=>(string)n.Attribute("id")=="ModuleShortDesc")) {
-                var f=Field(e,"Folder");
-                if(String.Equals(f,"RideProbe",StringComparison.OrdinalIgnoreCase))
-                    Bin.Need(!result.ContainsKey(f) && String.Equals(Field(e,"UUID"),ModuleId,StringComparison.OrdinalIgnoreCase));
-                if(!String.IsNullOrEmpty(f))result[f]=Field(e,"Name")??f;
-            }
-        }
-        return result.Count==0?null:result;
-    }
     internal static string State(Item i) {
         if(i.Unreadable)return T("读取失败","Unreadable");
         if(!i.Enabled.HasValue)return T("未知","Unknown");
@@ -93,12 +72,13 @@ internal static class AppCore {
     }
     // Read module identity here. Decode graphs only after ruling out
     // disabled modules, multiple active overrides and ambiguous packages.
-    static Item Inspect(string path,Dictionary<string,string> active) {
+    static Item Inspect(string path,Dictionary<string,Guid> active) {
         var item=new Item{Path=path,Name=Path.GetFileName(path)};
         try {
             var mods=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int hits=0,graph=-1,meta=-1;
-            using(var f=File.OpenRead(path))using(var r=new BinaryReader(f)) {
+            Bin.Need(!item.Name.Any(c=>Char.IsControl(c) || Char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format));
+            using(var f=LocalFiles.OpenRead(path))using(var r=new BinaryReader(f)) {
                 byte[] h;byte[] rows=Pak.DirectoryRows(r,out h);
                 item.Priority=h[21];
                 for(int p=0;p<rows.Length;p+=272) {
@@ -106,21 +86,33 @@ internal static class AppCore {
                     string key=Pak.Key(rows,p);
                     if(String.Equals(key,Pak.PathKey,StringComparison.OrdinalIgnoreCase)){++hits;graph=p;}
                     if(key.StartsWith("Mods/",StringComparison.OrdinalIgnoreCase)&&key.EndsWith("/meta.lsx",StringComparison.OrdinalIgnoreCase)) {
-                        var parts=key.Split('/');if(parts.Length==3)mods.Add(parts[1]);
-                        if(key==Pak.MetaKey)meta=p;
+                        var parts=key.Split('/');
+                        if(parts.Length==3){
+                            Bin.Need(!String.IsNullOrWhiteSpace(parts[1]) && mods.Add(parts[1]));
+                            meta=p;
+                        }
                     }
                 }
                 if(hits==0)return null;
-                Bin.Need(hits==1);
-                item.Module=String.Join(", ",mods);
-                item.Modules=mods.Count;
-                if(active!=null && mods.Count>0)item.Enabled=mods.Any(x=>active.ContainsKey(x));
-                item.IsSteed=mods.Count==1 && mods.Contains("RideProbe");
+                Bin.Need(hits==1 && mods.Count==1 && meta>=0);
+                item.Module=mods.Single();
+                byte[] data=Pak.ReadGraph(r,h,rows,meta,ModuleData.MetaLimit);
+                item.ModuleId=ModuleData.Identity(ModuleData.Module(ModuleData.Read(data,false)),item.Module);
+                item.MetadataStamp=Bin.Hash(data);
+                item.DirectoryStamp=Bin.Hash(rows);
+                if(active!=null){
+                    Guid id;
+                    bool enabled=active.TryGetValue(item.Module,out id);
+                    Bin.Need(enabled?id==item.ModuleId:!active.ContainsValue(item.ModuleId));
+                    item.Enabled=enabled;
+                }
+                item.IsSteed=mods.Contains("RideProbe");
                 if(item.IsSteed) {
-                    Bin.Need(f.Length<256*1024*1024 && meta>=0 && Pak.Key(rows,graph)==Pak.PathKey);
+                    item.Protected=!LocalFiles.SingleWritableName(f.SafeFileHandle);
+                    Bin.Need(f.Length<256*1024*1024 && Pak.Key(rows,meta)==Pak.MetaKey && Pak.Key(rows,graph)==Pak.PathKey);
                     Pak.CheckLayout(r,h,rows,graph,meta);
                     XElement title;
-                    CheckModule(Pak.ReadGraph(r,h,rows,meta),out title);
+                    CheckModule(data,out title);
                     item.Marked=((string)title.Attribute("value")).IndexOf(Marker,StringComparison.OrdinalIgnoreCase)>=0
                         || item.Name.IndexOf(Marker,StringComparison.OrdinalIgnoreCase)>=0;
                     f.Position=0;
@@ -132,29 +124,30 @@ internal static class AppCore {
             if(item.Marked)item.Note=T("兼容版，不能重复合并","Already merged");
             else if(item.IsSteed)item.Note=T("寻获坐骑主包","Find Steed main package");
             else if(item.Enabled==false)item.Note=T("未参与本次判断","Not active");
-            else if(mods.Count!=1)item.Note=T("模块归属不明确","Ambiguous module");
             return item;
         }catch(Exception){
-            item.Unreadable=true;item.Note=T("包目录异常，暂停合并","Archive directory error");return item;
+            item.Unreadable=true;item.Note=T("包目录、路径或模块身份异常","Invalid archive, path or module identity");return item;
         }
     }
-    static byte[] ReadInput(BinaryReader reader,int expectedPriority) {
+    static byte[] ReadInput(BinaryReader reader,Item item) {
         byte[] h;byte[] rows=Pak.DirectoryRows(reader,out h);
-        Bin.Need(h[21]==expectedPriority);
-        int entry=-1;
+        Bin.Need(h[21]==item.Priority && Bin.Hash(rows)==item.DirectoryStamp);
+        int entry=-1,meta=-1;
+        string metaPath="Mods/"+item.Module+"/meta.lsx";
         for(int p=0;p<rows.Length;p+=272) {
-            if(!String.Equals(Pak.Key(rows,p),Pak.PathKey,StringComparison.OrdinalIgnoreCase))continue;
-            Bin.Need(entry==-1);entry=p;
+            string key=Pak.Key(rows,p);
+            if(String.Equals(key,Pak.PathKey,StringComparison.OrdinalIgnoreCase)){Bin.Need(entry==-1);entry=p;}
+            if(String.Equals(key,metaPath,StringComparison.OrdinalIgnoreCase)){Bin.Need(meta==-1);meta=p;}
         }
-        Bin.Need(entry>=0);
+        Bin.Need(entry>=0 && meta>=0 && Bin.Hash(Pak.ReadGraph(reader,h,rows,meta,ModuleData.MetaLimit))==item.MetadataStamp);
+        Pak.CheckInputRanges(rows,entry,meta);
         return Pak.ReadGraph(reader,h,rows,entry);
     }
     static void Plan(Scan s,bool retain) {
         try {
-            if(s.Partner.Modules!=1)throw new InvalidDataException(T("同一包包含多个模块，无法确认蓝图归属。","Multiple modules in one package. Cannot identify the owner."));
             s.Priority=Compatibility.Priority(s.Partner.Priority);
             byte[] candidate;
-            using(var f=new BinaryReader(File.OpenRead(s.Partner.Path)))candidate=ReadInput(f,s.Partner.Priority);
+            using(var f=new BinaryReader(LocalFiles.OpenRead(s.Partner.Path)))candidate=ReadInput(f,s.Partner);
             var main=new Pak(s.Main.Path);
             Bin.Need(Bin.Hash(main.Data)==s.Main.PackageStamp);
             byte[] graph=Compatibility.Merge(main.Graph,candidate);
@@ -176,13 +169,16 @@ internal static class AppCore {
         }
     }
     internal static Scan Find(string folder,string profile,bool retain=false){
-        var s=new Scan{Folder=Path.GetFullPath(folder),Profile=profile};
+        Bin.Need(!String.IsNullOrWhiteSpace(folder) && !String.IsNullOrWhiteSpace(profile));
+        var s=new Scan{Folder=Path.GetFullPath(folder),Profile=Path.GetFullPath(profile)};
         if(!Directory.Exists(folder)) {
             s.Title=T("没有找到 Mods 文件夹","Mods folder not found");s.Message=T("请检查游戏的 Mods 文件夹。","Check your game's Mods folder.");return s;
         }
-        Dictionary<string,string> active=null;
-        try {active=Enabled(profile,out s.ProfileStamp);}catch(Exception){}
-        foreach(var file in Directory.GetFiles(s.Folder,"*.pak",SearchOption.TopDirectoryOnly).OrderBy(n=>n)) {
+        LocalFiles.RequireLocal(s.Folder);
+        Dictionary<string,Guid> active=null;
+        try {active=ModuleData.Active(s.Profile,out s.ProfileStamp);}catch(Exception){}
+        foreach(var file in Directory.EnumerateFiles(s.Folder,"*.pak",SearchOption.TopDirectoryOnly)
+            .Where(f=>String.Equals(Path.GetExtension(f),".pak",StringComparison.OrdinalIgnoreCase))) {
             ++s.Count;
             var row=Inspect(file,active);if(row!=null)s.Items.Add(row);
         }
@@ -202,6 +198,9 @@ internal static class AppCore {
             s.Title=T("已安装兼容版","Compatible Version installed");
             s.Message=T("不能重复合并。更换输入或恢复原版时，请移除兼容版，从 Nexus Mods 重新安装主包。",
                 "Cannot merge twice. For a new merge or the original, remove the Compatible Version and reinstall Find Steed from Nexus Mods.");
+        }else if(s.Main.Protected) {
+            s.Title=T("主包受保护","Protected main package");
+            s.Message=T("主包只读或有多个硬链接，无法直接替换。","The main package is read-only or has multiple hard links. It cannot be replaced.");
         }else if(File.Exists(Path.Combine(s.Folder,OutputName)) || Directory.Exists(Path.Combine(s.Folder,OutputName))) {
             s.Title=T("输出名称已占用","Output name already in use");
             s.Message=T("已有同名文件或目录，工具不会覆盖它。","The existing file or folder will not be overwritten.");
@@ -235,32 +234,15 @@ internal static class AppCore {
     static void Commit(Scan shown) {
         var s=Find(shown.Folder,shown.Profile,true);
         if(!s.CanBuild || s.Main.Path!=shown.Main.Path || s.Main.PackageStamp!=shown.Main.PackageStamp ||
-            s.Partner.Path!=shown.Partner.Path || s.InputStamp!=shown.InputStamp || s.OutputStamp!=shown.OutputStamp ||
+            s.Partner.Path!=shown.Partner.Path || s.Partner.DirectoryStamp!=shown.Partner.DirectoryStamp ||
+            s.Partner.MetadataStamp!=shown.Partner.MetadataStamp || s.InputStamp!=shown.InputStamp || s.OutputStamp!=shown.OutputStamp ||
             s.Priority!=shown.Priority || s.ProfileStamp!=shown.ProfileStamp)Changed();
-        string source=s.Main.Path,output=Path.Combine(s.Folder,OutputName);
-        Bin.Need((File.GetAttributes(source)&FileAttributes.ReparsePoint)==0);
-        string stage=Path.Combine(s.Folder,"SteedCheck-"+Guid.NewGuid().ToString("N")+".tmp");
-        string original=s.Main.PackageStamp;
-        using(var profile=File.OpenRead(s.Profile))
-        using(var partner=new BinaryReader(File.OpenRead(s.Partner.Path))){
-            if(Bin.HashFile(s.Profile)!=s.ProfileStamp || Bin.Hash(ReadInput(partner,s.Partner.Priority))!=s.InputStamp)Changed();
-            try{
-                var own=new Pak(source);
-                own.Save(stage,s.Output,s.Priority,original);
-                CheckIdle();
-                if(Bin.HashFile(source)!=original || File.Exists(output) || Directory.Exists(output))Changed();
-                // Reserve the final name without clobbering another file. If
-                // publication fails, undo only the rename of our intact input.
-                File.Move(source,output);
-                try{
-                    if(Bin.HashFile(output)!=original)Changed();
-                    File.Replace(stage,output,null);
-                }catch{
-                    if(File.Exists(output) && !File.Exists(source) && Bin.HashFile(output)==original)
-                        File.Move(output,source);
-                    throw;
-                }
-            }finally{if(File.Exists(stage))File.Delete(stage);}
+        using(var folder=LocalFiles.LockDirectory(s.Folder))
+        using(var profile=LocalFiles.OpenRead(s.Profile))
+        using(var partner=new BinaryReader(LocalFiles.OpenRead(s.Partner.Path))){
+            if(Bin.Hash(LocalFiles.Contents(profile,ModuleData.ProfileLimit))!=s.ProfileStamp ||
+                Bin.Hash(ReadInput(partner,s.Partner))!=s.InputStamp)Changed();
+            LocalFiles.Commit(s,CheckIdle);
         }
     }
 }

@@ -35,7 +35,16 @@ internal class Window:Form {
         apply=Action(this,523,485,287,42,true);
         lang.Click+=delegate{AppCore.Chinese=!AppCore.Chinese;Reload();};
         again.Click+=delegate{Reload();};
-        open.Click+=delegate{if(Directory.Exists(AppCore.Folder))Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+AppCore.Folder+"\"");};
+        open.Click+=delegate{
+            try{
+                LocalFiles.RequireLocal(AppCore.Folder);
+                string windows=Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                Bin.Need(Path.IsPathRooted(windows) && AppCore.Folder.IndexOf('"')<0);
+                var start=new ProcessStartInfo(Path.Combine(windows,"explorer.exe"),"\""+AppCore.Folder+"\""){
+                    UseShellExecute=false,WorkingDirectory=windows};
+                using(var explorer=Process.Start(start)){}
+            }catch(Exception){MessageBox.Show(this,T("无法打开本地模组目录。","Could not open the local Mods folder."));}
+        };
         apply.Click+=delegate{Run();};
         FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy)e.Cancel=true;};
         Shown+=delegate{Reload();};
@@ -52,7 +61,8 @@ internal class Window:Form {
     }
     async void Reload(){
         LockUI();
-        tag.Text="STEEDCHECK    1.3.0     /     FIND STEED";
+        scan=null;
+        tag.Text="STEEDCHECK    1.3.1     /     FIND STEED";
         heading.Text=T("角色蓝图检查","Character blueprint check");
         lang.Text=T("English","简体中文");again.Text=T("重新扫描","Scan again");open.Text=T("打开模组目录","Open Mods");
         apply.Text=T("单向合并 · 不可逆","Merge permanently");
@@ -62,7 +72,7 @@ internal class Window:Form {
         rows.Columns[0].Text=T("状态","Status");rows.Columns[1].Text=T("模组文件","Mod file");rows.Columns[2].Text=T("检查结果","Result");
         rows.Items.Clear();
         try{
-            scan=await Task.Run(()=>AppCore.Find(AppCore.Folder,Path.Combine(AppCore.Folder,"..","PlayerProfiles","Public","modsettings.lsx")));
+            scan=await Task.Run(()=>AppCore.ScanInstalled());
             summary.Text=scan.Title;note.Text=scan.Message;
             int failed=scan.Items.Count(i=>i.Unreadable);
             matchTitle.Text=String.Format(T("已扫描 {0} 个包    ·    包含目标蓝图 {1} 个    ·    读取失败 {2} 个","{0} packages checked    /    {1} matching    /    {2} unreadable"),scan.Count,scan.Items.Count-failed,failed);
@@ -73,7 +83,7 @@ internal class Window:Form {
             }
             apply.Enabled=scan.CanBuild;open.Enabled=Directory.Exists(AppCore.Folder);
             band.BackColor=(scan.CanBuild || scan.Partner!=null || scan.Items.Any(i=>i.Unreadable))?Color.FromArgb(255,245,223):Color.FromArgb(236,246,244);
-        }catch(Exception ex){summary.Text=T("检查未完成","Unable to scan");note.Text=ex.Message;}
+        }catch(Exception ex){scan=null;apply.Enabled=false;summary.Text=T("检查未完成","Unable to scan");note.Text=ex.Message;}
         finally{again.Enabled=lang.Enabled=true;busy=false;UseWaitCursor=false;}
     }
     async void Run(){
@@ -94,9 +104,10 @@ internal class Window:Form {
     [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
     [STAThread]static int Main(string[] args) {
         if(args.Length==1 && args[0]=="--check"){
-            try {var s=AppCore.Find(AppCore.Folder,Path.Combine(AppCore.Folder,"..","PlayerProfiles","Public","modsettings.lsx"));
+            try {var s=AppCore.ScanInstalled();
             Console.WriteLine(s.Report());return s.Count>0?0:2;}catch{return 3;}
         }
+        if(args.Length!=0)return 2;
         SetProcessDPIAware();Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new Window());return 0;
     }

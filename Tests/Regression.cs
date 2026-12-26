@@ -10,7 +10,7 @@ using System.Collections.Generic;
 
 namespace SteedBuilder {
 // Regression fixtures are created from a local clean game file and are never installed.
-internal static class Regression {
+internal static partial class Regression {
     static string home,mods,main,other,profile;
     static byte[] original,pristine,stock;
     static int passed;
@@ -56,13 +56,16 @@ internal static class Regression {
     static void Rejected(string label,Action<Node> edit,string contains){
         ExpectFailure(label,Edit(pristine,edit),contains);
     }
+    const string TestId="2a4aaac9-539c-45a7-829f-4f717e92449d";
+    const string Meta="<save><region id='Config'><node id='root'><children><node id='ModuleInfo'><attribute id='Folder' value='Fixture'/><attribute id='UUID' value='"+TestId+"'/></node></children></node></region></save>";
     static void Profile(bool on) {
-        string start="<save><node id='ModuleShortDesc'><attribute id='Folder' value='RideProbe'/><attribute id='UUID' value='8c41c42e-fa33-4827-8128-bff75e24a091'/></node>";
-        if(on)start+="<node id='ModuleShortDesc'><attribute id='Folder' value='Fixture'/></node>";
-        File.WriteAllText(profile,start+"</save>");
+        string start="<save><region id='ModuleSettings'><node id='root'><children><node id='Mods'><children><node id='ModuleShortDesc'><attribute id='Folder' value='RideProbe'/><attribute id='UUID' value='8c41c42e-fa33-4827-8128-bff75e24a091'/></node>";
+        if(on)start+="<node id='ModuleShortDesc'><attribute id='Folder' value='Fixture'/><attribute id='UUID' value='"+TestId+"'/></node>";
+        File.WriteAllText(profile,start+"</children></node></children></node></region></save>");
     }
     static Scan Read(){return AppCore.Find(mods,profile);}
-    static void MakePak(byte[] graph,int priority,int compression){
+    static void MakePak(byte[] graph,int priority,int compression,string xml=Meta){
+        byte[] identity=Encoding.UTF8.GetBytes(xml);
         var rows=new byte[544];
         var name=Encoding.UTF8.GetBytes(Pak.PathKey);
         Buffer.BlockCopy(name,0,rows,0,name.Length);
@@ -71,13 +74,13 @@ internal static class Regression {
         Bin.Set(rows,264,data.Length);Bin.Set(rows,268,compression==0?0:graph.Length);
         var meta=Encoding.UTF8.GetBytes("Mods/Fixture/meta.lsx");
         Buffer.BlockCopy(meta,0,rows,272,meta.Length);
-        Bin.Set(rows,528,40+data.Length);Bin.Set(rows,536,7);
+        Bin.Set(rows,528,40+data.Length);Bin.Set(rows,536,identity.Length);
         var packed=Bin.Literals(rows);
         using(var w=new BinaryWriter(File.Create(other))){
             w.Write(Encoding.ASCII.GetBytes("LSPK"));w.Write(18);
-            w.Write((long)(40+data.Length+7));w.Write(packed.Length+8);
+            w.Write((long)(40+data.Length+identity.Length));w.Write(packed.Length+8);
             w.Write((byte)0);w.Write((byte)priority);w.Write(new byte[16]);w.Write((short)1);
-            w.Write(data);w.Write(Encoding.ASCII.GetBytes("<save/>"));
+            w.Write(data);w.Write(identity);
             w.Write(2);w.Write(packed.Length);w.Write(packed);
         }
     }
@@ -99,6 +102,7 @@ internal static class Regression {
         MakePak(a,71,1);Profile(true);
         var scan=Read();
         Check(scan.CanBuild && scan.Priority==72,"dynamic package priority");
+        CheckSafety(a);
         typeof(AppCore).GetField("Folder",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,mods);
         Picture("compatible-zh",true);Picture("compatible-en",false);
         File.AppendAllText(profile," ");
@@ -294,6 +298,8 @@ internal static class Regression {
         ExpectFailure("truncated",pristine.Take(pristine.Length-1).ToArray(),"");
         byte[] damaged=(byte[])pristine.Clone();Bin.Set(damaged,64+Bin.I(damaged,16)+Bin.I(damaged,32)+8,0);
         ExpectFailure("cyclic attribute",damaged,"");
+        Rejected("mistyped instruction stream",g=>Seq(g,12).All().First(f=>f.Name=="CodePage").Type=22,"terminator");
+        Rejected("invalid object type",g=>g.All().First(f=>f.Name=="Object" && f.Type==2).Type=1,"");
         CheckRidingChanges(a);
         ReadsAndWrites(a,b);
         Console.WriteLine("PASS "+passed+" checks");

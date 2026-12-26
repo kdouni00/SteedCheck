@@ -65,7 +65,7 @@ internal sealed class Graph {
             total+=n;packed=checked(packed+(len==0?n:len));
         }
         Bin.Need(b.Length==packed);
-        if(codec==0){Bin.Need(total==packed);return b;}
+        if(codec==0){Bin.Need(total==packed && sizes.All(p=>Bin.I(b,p+4)==0 || Bin.I(b,p+4)==Bin.I(b,p)));return b;}
         Bin.Need(codec==1 || codec==2);
         byte[] output=new byte[total];
         Buffer.BlockCopy(b,0,output,0,64);
@@ -83,6 +83,16 @@ internal sealed class Graph {
         Bin.Set(output,56,0);
         return output;
     }
+    // Repeated references to a few long table strings must not amplify into
+    // unbounded work when the graph is normalized.
+    int remainingNames=16*1024*1024;
+    string Lookup(Dictionary<int,string> ids,int key){
+        string s;
+        Bin.Need(ids.TryGetValue(key,out s));
+        remainingNames-=s.Length;
+        Bin.Need(remainingNames>=0);
+        return s;
+    }
     internal Graph(byte[] file) {
         byte[] b=Expand(file);
         int np=64+Bin.I(b,16),ap=np+Bin.I(b,32),vp=ap+Bin.I(b,40),kp=vp+Bin.I(b,48);
@@ -96,8 +106,9 @@ internal sealed class Graph {
             Bin.Need(i+2<=np);int n=Bin.H(b,i);i+=2;Bin.Need(n>=0);
             for(int j=0;j<n;j++){
                 Bin.Need(i+2<=np);int size=Bin.H(b,i);i+=2;
-                Bin.Need(size>0 && size<=np-i);
+                Bin.Need(size>0 && size<=1024 && size<=np-i);
                 string text=Utf8.GetString(b,i,size);i+=size;
+                Bin.Need(text.IndexOf('\0')<0);
                 ids.Add(h<<16|j,text);names.Add(text,h<<16|j);
             }
         }
@@ -117,7 +128,7 @@ internal sealed class Graph {
         var path=new Stack<int>();
         for(int idx=0;idx<count;idx++){
             i=np+idx*16;
-            var obj=new Node {Name=ids[Bin.I(b,i)]};
+            var obj=new Node {Name=Lookup(ids,Bin.I(b,i))};
             int parent=Bin.I(b,i+4);
             if(idx==0){Bin.Need(parent==-1 && obj.Name=="Genome");Root=obj;}
             else {
@@ -132,24 +143,26 @@ internal sealed class Graph {
             path.Push(idx);nodes.Add(obj);
             int sibling=Bin.I(b,i+8);
             Bin.Need(sibling==-1 || (idx>0 && sibling>idx && sibling<count && Bin.I(b,np+sibling*16+4)==parent));
+            HashSet<string> seenNames=null;
             for(int a=Bin.I(b,i+12);a!=-1;){
                 Bin.Need(a>=0 && a<attrCount && !visited[a] && obj.Fields.Count<1024);
                 visited[a]=true;attr++;
                 int p=ap+16*a,lenType=Bin.I(b,p+4),len=lenType>>6;
-                var name=ids[Bin.I(b,p)];
-                Bin.Need(obj.Get(name)==null);
+                var name=Lookup(ids,Bin.I(b,p));
+                if(obj.Fields.Count==16)seenNames=new HashSet<string>(obj.Fields.Select(x=>x.Name),StringComparer.Ordinal);
+                Bin.Need(seenNames!=null?seenNames.Add(name):obj.Get(name)==null);
                 obj.Fields.Add(new Field{Name=name,Type=lenType&63,Value=Bin.Part(b,vp+Bin.I(b,p+12),len)});
                 a=Bin.I(b,p+8);
             }
         }
         Bin.Need(attr==attrCount && pos==kp-vp);
         for(i=kp;i<b.Length;i+=8) {
-            var node=nodes[Bin.I(b,i)];Bin.Need(node.Key==null);node.Key=ids[Bin.I(b,i+4)];
+            int index=Bin.I(b,i);Bin.Need(index>=0 && index<count);
+            var node=nodes[index];Bin.Need(node.Key==null);node.Key=Lookup(ids,Bin.I(b,i+4));
         }
     }
     BinaryWriter nw,aw,vw,kw;
     static BinaryWriter Writer(){return new BinaryWriter(new MemoryStream());}
-    static byte[] Data(BinaryWriter w){return ((MemoryStream)w.BaseStream).ToArray();}
     void Emit(Node n,int parent,bool sibling) {
         int index=checked((int)nw.BaseStream.Position)/16;
         nw.Write(names[n.Name]);nw.Write(parent);nw.Write(-1);nw.Write(n.Fields.Count==0?-1:(int)aw.BaseStream.Position/16);
@@ -166,10 +179,19 @@ internal sealed class Graph {
         }
     }
     internal byte[] Serialize() {
-        nw=Writer();aw=Writer();vw=Writer();kw=Writer();Emit(Root,-1,false);
-        byte[] nodes=Data(nw),attrs=Data(aw),values=Data(vw),keys=Data(kw);
-        Bin.Set(header,24,keys.Length);Bin.Set(header,32,nodes.Length);Bin.Set(header,40,attrs.Length);Bin.Set(header,48,values.Length);
-        using(var output=Writer()){output.Write(header);output.Write(nodes);output.Write(attrs);output.Write(values);output.Write(keys);return Data(output);}
+        using(nw=Writer())using(aw=Writer())using(vw=Writer())using(kw=Writer()){
+            Emit(Root,-1,false);
+            long total=header.Length+nw.BaseStream.Length+aw.BaseStream.Length+vw.BaseStream.Length+kw.BaseStream.Length;
+            Bin.Need(total<=Bin.GraphLimit);
+            Bin.Set(header,24,(int)kw.BaseStream.Length);Bin.Set(header,32,(int)nw.BaseStream.Length);
+            Bin.Set(header,40,(int)aw.BaseStream.Length);Bin.Set(header,48,(int)vw.BaseStream.Length);
+            byte[] result=new byte[(int)total];
+            using(var output=new MemoryStream(result,true)){
+                output.Write(header,0,header.Length);
+                foreach(var part in new[]{nw,aw,vw,kw})((MemoryStream)part.BaseStream).WriteTo(output);
+            }
+            return result;
+        }
     }
 }
 }
