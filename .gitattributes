@@ -1,0 +1,8 @@
+# Keep original source bytes intact for release verification.
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.cs -text
+*.ps1 -text
+BUILD.md -text
+README.md text eol=lf
+VERIFY.md text eol=lf

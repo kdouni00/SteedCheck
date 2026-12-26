@@ -1,0 +1,13 @@
+*.exe
+*.dll
+*.pdb
+*.pak
+*.lsbc
+*.lsx
+*.zip
+*.log
+*.tmp
+.vs/
+bin/
+obj/
+Fixture/

@@ -1,0 +1,56 @@
+# SteedCheck 1.3.0
+
+SteedCheck helps players of [Find Steed](https://www.nexusmods.com/baldursgate3/mods/27081) check for a shared character animation conflict in Baldur's Gate 3. It runs offline on 64-bit Windows. The interface supports English and Simplified Chinese.
+
+**Try a scan if** your rider stands on the saddle, the riding pose disappears, or changing load order fixes one mod’s animations while breaking another’s. If riding works normally, you can skip this tool.
+
+> **Scanning is read-only. Merging is irreversible.** Confirming a merge replaces your local Find Steed package and changes its name. SteedCheck keeps no backup. To restore the original, remove the Compatible Version and reinstall Find Steed from [Main Files](https://www.nexusmods.com/baldursgate3/mods/27081?tab=files).
+
+This tag preserves the source for the original 1.3.0 submission (Nexus file 140365) for review. The original archive was quarantined by Nexus Mods. This revision can include backup files in a scan and does not fully validate the identity of the second package. Use this tag for comparison and review.
+
+## Build from source
+
+You need Windows x64, PowerShell and .NET Framework 4.8. The build uses the Framework64 C# compiler installed with Windows. No game files, mod packages, package restore or administrator privileges are required to compile.
+
+1. Download the [v1.3.0 source ZIP](https://github.com/kdouni00/SteedCheck/archive/refs/tags/v1.3.0.zip) and extract it into an empty directory, or clone the exact tag with Git.
+
+   ```powershell
+   git clone --branch v1.3.0 --depth 1 https://github.com/kdouni00/SteedCheck.git SteedCheck-1.3.0
+   Set-Location .\SteedCheck-1.3.0
+   ```
+
+2. Open PowerShell in the directory containing [build.ps1](build.ps1). Check for the compiler and run the build.
+
+   ```powershell
+   Test-Path "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+   .\build.ps1
+   Get-FileHash .\SteedCheck.exe -Algorithm SHA256
+   ```
+
+   The first command should print `True`. A successful build creates `SteedCheck.exe` in the same directory. Building does not launch the application.
+
+3. For release verification, compare the build with the corresponding distribution archive using the [verification instructions](VERIFY.md). The compiler generates a new timestamp and module identifier, so a local rebuild can have a different raw SHA-256 digest.
+
+[BUILD.md](BUILD.md) describes the file formats, validation rules and regression tests. Game assets are required only for integration testing or actual use.
+
+## How to use SteedCheck
+
+1. Enable the mods you plan to use and export your load order. Close the game and mod manager.
+2. Run SteedCheck outside your Mods folder. The initial scan is automatic. For a read-only check from PowerShell, run `.\SteedCheck.exe --check`.
+3. If the tool reports **No active graph conflict**, close it. For an incomplete scan, multiple active overrides or an incompatible graph, review the message before proceeding.
+4. Only when you see **Ready to merge**, select **Merge permanently** if you want the change. Check the read-only input, the package to replace and the new file name. Confirm with **Yes**.
+5. Refresh the mod manager. Keep only one Find Steed enabled. The merged file is `FindSteed-Ride - Compatible Version.pak`. Leave the other mod enabled.
+
+Before updating either input or disabling the other mod, remove the merged package and reinstall the original Find Steed. Scan again if needed. Never distribute the merged file. It contains data from locally installed mods.
+
+## Scope and limits
+
+SteedCheck reads the Public profile and top-level PAKs in the game’s Mods directory. It supports one active package in addition to Find Steed that overrides the same resource.
+
+```text
+Public/Shared/Assets/Blueprints/Characters_Common.lsbc
+```
+
+The merge changes the shared character graph, the Find Steed display name and package priority. It leaves the other package, load order and saves unchanged. It cannot detect loose files, conflicts at other paths or missing menu actions. Passing the structural checks does not guarantee every animation or multiplayer combination will work.
+
+This repository contains the utility’s source and tests. No game assets, mod packages, player profiles or compiled binaries are included.
