@@ -84,18 +84,103 @@ internal static partial class Regression {
             w.Write(2);w.Write(packed.Length);w.Write(packed);
         }
     }
-    static void Picture(string name,bool chinese) {
+    static void WaitForScan(Window f){
+        var flag=typeof(Window).GetField("busy",BindingFlags.Instance|BindingFlags.NonPublic);
+        for(int i=0;i<2400 && (bool)flag.GetValue(f);++i){Application.DoEvents();System.Threading.Thread.Sleep(10);}
+        Bin.Need(!(bool)flag.GetValue(f));
+    }
+    static void Picture(string name,bool chinese,bool runMerge=false) {
         AppCore.Chinese=chinese;
         using(var f=new Window()){
             f.Opacity=0;f.ShowInTaskbar=false;f.Show();Application.DoEvents();
-            var flag=typeof(Window).GetField("busy",BindingFlags.Instance|BindingFlags.NonPublic);
-            for(int i=0;i<1800 && (bool)flag.GetValue(f);++i){Application.DoEvents();System.Threading.Thread.Sleep(10);}
-            Bin.Need(!(bool)flag.GetValue(f));
+            WaitForScan(f);
+            if(runMerge){
+                var confirm=f.Controls.OfType<CheckBox>().Single();
+                var apply=f.Controls.OfType<Button>().Single(x=>x.Text=="Try merging (irreversible)");
+                var refresh=f.Controls.OfType<Button>().Single(x=>x.Text=="Scan again");
+                var notes=f.Controls.OfType<Panel>().Single().Controls.OfType<Label>();
+                Check(confirm.Visible && !confirm.Checked && !apply.Enabled &&
+                    f.Controls.OfType<Label>().Any(x=>x.Visible && x.Text.Contains(AppCore.OutputName)),
+                    "unchecked inline confirmation and standard output preview");
+                apply.PerformClick();
+                Check(Bin.HashFile(main)==sourceStamp,"no write without inline confirmation");
+                confirm.Checked=true;
+                Check(apply.Enabled,"inline confirmation enables merge");
+                refresh.PerformClick();WaitForScan(f);
+                Check(!confirm.Checked && !apply.Enabled,"rescan clears inline confirmation");
+                confirm.Checked=true;apply.PerformClick();WaitForScan(f);
+                Check(!confirm.Visible && !apply.Enabled && notes.Any(x=>x.Text.Contains("a few “!” (ASCII 33)")),
+                    "inline merge completes and shows short filename hint in the same window");
+            }
             using(var img=new Bitmap(f.Width,f.Height)){
                 f.DrawToBitmap(img,new Rectangle(0,0,img.Width,img.Height));img.Save(Path.Combine(home,name+".png"));
             }
         }
         AppCore.Chinese=false;
+    }
+    static void MaximumPriority(byte[] a){
+        Invalid("priority below zero",()=>Compatibility.Priority(-1));
+        Invalid("priority above byte range",()=>Compatibility.Priority(256));
+        Check(Enumerable.Range(0,255).All(i=>Compatibility.Priority(i)==Math.Max(34,i+1)),
+            "priorities 0 through 254 keep the existing policy");
+        MakePak(a,254,0);
+        Scan lower=Read();
+        Check(lower.CanBuild && lower.Priority==255 && !lower.PriorityTie &&
+            !lower.Report().Contains("maximum") && !lower.Report().Contains("ASCII"),
+            "priority 254 yields 255 without a prefix or tie warning");
+        MakePak(a,255,0);
+        Invalid("254 to 255 requires new consent even for identical output priority",()=>AppCore.Change(lower));
+        string prefix="!!!FindSteed-Ride - Compatible Version.pak";
+        string path=Path.Combine(mods,AppCore.OutputName);
+        string otherHash=Bin.HashFile(other),profileHash=Bin.HashFile(profile);
+        var tie=Read();
+        Check(tie.CanBuild && tie.PriorityTie && tie.Priority==255 &&
+            tie.OutputStamp==lower.OutputStamp,"maximum priority uses the same validated graph");
+        Check(tie.Report().Contains("maximum") && !tie.Report().Contains("ASCII") &&
+            tie.Report().Contains("255") && tie.Report().Contains(AppCore.OutputName),
+            "tie visible with normal output before confirmation");
+        AppCore.Chinese=true;
+        Check(Read().Report().Contains("最高包优先级") && !Read().Report().Contains("ASCII"),
+            "Chinese priority warning without premature filename hint");
+        Picture("maximum-zh",true);Picture("maximum-en",false);
+        Check(Bin.HashFile(main)==sourceStamp && !File.Exists(path) && Bin.HashFile(other)==otherHash,
+            "maximum priority scan is read-only");
+        MakePak(a,254,0);
+        Invalid("255 to 254 also invalidates review",()=>AppCore.Change(tie));
+        MakePak(Edit(a,g=>Seq(g,0)["OutFlowIndex"].Num=1),255,0);
+        Check(!Read().CanBuild,"maximum priority cannot bypass graph checks");
+        MakePak(a,255,0);
+        Directory.CreateDirectory(path);
+        Check(!Read().CanBuild && Read().Title.Contains("already in use"),"output directory protected at priority 255");
+        Invalid("target claimed during review at 255",()=>AppCore.Change(tie));
+        Directory.Delete(path);
+        var locked=AppCore.Find(mods,profile,true);
+        bool collision=false;
+        try{LocalFiles.Commit(locked,delegate{File.WriteAllText(path,"reserved");});}
+        catch(System.ComponentModel.Win32Exception){collision=true;}
+        Check(collision && File.ReadAllText(path)=="reserved" && Bin.HashFile(main)==sourceStamp &&
+            Directory.GetFiles(mods,"*.tmp").Length==0,"priority 255 collision at publish preserves existing files");
+        File.Delete(path);
+        Picture("completed-maximum-en",false,true);
+        var merged=new Pak(path);
+        Check(merged.Priority==255 && Bin.Hash(merged.Graph)==tie.OutputStamp && !File.Exists(main) &&
+            Directory.GetFiles(mods,"*.pak").Length==2 && !File.Exists(Path.Combine(mods,prefix)),
+            "maximum priority commit never adds a prefix");
+        Check(Bin.HashFile(other)==otherHash && Bin.HashFile(profile)==profileHash,
+            "maximum priority merge preserves partner and profile");
+        var after=Read();
+        Check(after.Installed && after.Main.Marked && !after.CanBuild && after.Message.Contains("a few “!” (ASCII 33)") &&
+            !after.Message.Contains("\n"),"short English hint on rescan");
+        AppCore.Chinese=true;
+        var zh=Read();
+        Check(zh.Message.Contains("加几个 “!” (ASCII 33)") && !zh.Message.Contains("\n"),"short Chinese hint on rescan");
+        Picture("installed-maximum-en",false);Picture("installed-maximum-zh",true);
+        string manual=Path.Combine(mods,prefix);
+        File.Move(path,manual);
+        var renamed=Read();
+        Check(renamed.Main.Marked && !renamed.CanBuild && !renamed.Message.Contains("ASCII"),
+            "manually renamed output stays marked without repeated hint");
+        File.Delete(manual);File.Copy(originalPath,main);
     }
     static void ReadsAndWrites(byte[] a,byte[] b){
         File.Copy(originalPath,main);
@@ -113,7 +198,7 @@ internal static partial class Regression {
         bool changed=false;
         try{AppCore.Change(scan);}catch(InvalidDataException){changed=true;}
         Check(changed && Bin.HashFile(main)==sourceStamp,"changed since preview");
-        MakePak(a,255,0);Check(!Read().CanBuild,"priority cannot overflow");
+        MaximumPriority(a);
         MakePak(Edit(a,g=>Seq(g,0)["OutFlowIndex"].Num=1),5,1);
         Check(!Read().CanBuild,"overlap blocks apply");Picture("conflict-zh",true);
         MakePak(a,71,0);Profile(false);Check(!Read().CanBuild,"disabled file");
@@ -146,7 +231,8 @@ internal static partial class Regression {
         File.Delete(target);
         AppCore.Change(stable);
         var installed=Read();
-        Check(!installed.CanBuild && installed.Main.Marked,"repeat merge blocked");
+        Check(!installed.CanBuild && installed.Main.Marked && !installed.Message.Contains("ASCII"),
+            "repeat merge blocked and no tie hint after a regular merge");
         Check(File.Exists(target) && !File.Exists(main) && Directory.GetFileSystemEntries(mods).Length==2,"renamed, no backup or temporary package");
         var merged=new Pak(target);
         Check(merged.Priority==72 && Bin.Hash(merged.Graph)==stable.OutputStamp,"merged graph and priority");
