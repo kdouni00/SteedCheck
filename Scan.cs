@@ -17,12 +17,15 @@ internal class Scan {
     internal string Folder,Profile;
     internal int Count;
     internal List<Item> Items=new List<Item>();
-    internal Item Main,Partner; internal bool CanBuild; internal string Title,Message;
+    internal Item Main,Partner; internal bool CanBuild,Installed; internal string Title,Message;
     internal string InputStamp,OutputStamp,ProfileStamp;
     internal int Priority;
     internal byte[] Output;
+    // Both 254 and 255 yield priority 255. Only an actual tie needs a warning.
+    internal bool PriorityTie { get { return Partner!=null && Partner.Priority==byte.MaxValue; } }
     internal string Report(){
-        return Title+Environment.NewLine+Message+Environment.NewLine+Folder+Environment.NewLine+
+        return Title+Environment.NewLine+Message+Environment.NewLine+
+            (CanBuild ? AppCore.T("将生成  ","Output  ")+AppCore.OutputName+Environment.NewLine : "")+Folder+Environment.NewLine+
             String.Join(Environment.NewLine,Items.Select(i=>AppCore.State(i)+"  "+i.Name+"  "+i.Note));
     }
 }
@@ -157,6 +160,13 @@ internal static class AppCore {
             if(retain)s.Output=graph;
             s.Partner.Note=T("结构检查通过","Structure verified");
             s.CanBuild=true;
+            if(s.PriorityTie){
+                s.Partner.Note=T("结构通过 · 优先级 255（上限）","Verified · priority 255 (max)");
+                s.Title=T("另一个模组已使用最高包优先级（255）","Another mod uses the maximum package priority (255)");
+                s.Message=T("兼容包也将使用 255。游戏可能仍会加载另一份蓝图，合并后请在游戏中验证动画。\n合并不可逆，主包不会备份。",
+                    "The merged package will also use 255. BG3 may still load the other blueprint. Check both mods in game.\nIrreversible. No backup is kept.");
+                return;
+            }
             s.Title=T("可合并这两份角色蓝图","Ready to merge");
             s.Message=T("此操作不可逆。合并会替换主包且不保留备份。恢复原版需从 Nexus Mods 重新下载。",
                 "Irreversible. Merging replaces Find Steed without a backup. Download it again from Nexus Mods to get the original.");
@@ -195,9 +205,14 @@ internal static class AppCore {
         }else if(s.Main==null || s.Main.Enabled!=true) {
             s.Title=T("寻获坐骑未启用","Find Steed is not enabled");s.Message=T("先安装并启用寻获坐骑，再重新扫描。","Install and enable Find Steed, then scan again.");
         }else if(s.Main.Marked) {
+            s.Installed=true;
             s.Title=T("已安装兼容版","Compatible Version installed");
-            s.Message=T("不能重复合并。更换输入或恢复原版时，请移除兼容版，从 Nexus Mods 重新安装主包。",
-                "Cannot merge twice. For a new merge or the original, remove the Compatible Version and reinstall Find Steed from Nexus Mods.");
+            if(s.PriorityTie && s.Main.Priority==byte.MaxValue && s.Main.Name==OutputName)
+                s.Message=T("若骑姿仍然缺失，在兼容包文件名前加几个 “!” (ASCII 33) 或许有帮助。",
+                    "Adding a few “!” (ASCII 33) characters to the start of the merged filename may help.");
+            else
+                s.Message=T("不能重复合并。更换输入或恢复原版时，请移除兼容版，从 Nexus Mods 重新安装主包。",
+                    "Cannot merge twice. For a new merge or the original, remove the Compatible Version and reinstall Find Steed from Nexus Mods.");
         }else if(s.Main.Protected) {
             s.Title=T("主包受保护","Protected main package");
             s.Message=T("主包只读或有多个硬链接，无法直接替换。","The main package is read-only or has multiple hard links. It cannot be replaced.");
@@ -236,6 +251,7 @@ internal static class AppCore {
         if(!s.CanBuild || s.Main.Path!=shown.Main.Path || s.Main.PackageStamp!=shown.Main.PackageStamp ||
             s.Partner.Path!=shown.Partner.Path || s.Partner.DirectoryStamp!=shown.Partner.DirectoryStamp ||
             s.Partner.MetadataStamp!=shown.Partner.MetadataStamp || s.InputStamp!=shown.InputStamp || s.OutputStamp!=shown.OutputStamp ||
+            s.Partner.Priority!=shown.Partner.Priority ||
             s.Priority!=shown.Priority || s.ProfileStamp!=shown.ProfileStamp)Changed();
         using(var folder=LocalFiles.LockDirectory(s.Folder))
         using(var profile=LocalFiles.OpenRead(s.Profile))

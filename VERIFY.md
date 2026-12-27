@@ -1,22 +1,22 @@
-# Verifying SteedCheck 1.3.1
+# Verifying SteedCheck 1.3.2
 
-This page identifies the original Windows distribution for the source at [v1.3.1](https://github.com/kdouni00/SteedCheck/tree/v1.3.1). The two hashes below apply to the player download and the executable inside it. GitHub generates its own source archives separately.
+This page identifies the original Windows distribution for the source at version 1.3.2. The two hashes below apply to the player download and the executable inside it. GitHub generates its own source archives separately.
 
 | File | SHA-256 |
 | --- | --- |
-| SteedCheck-v1.3.1.zip | `330967D38E3EDF4741A51E0C389DA252C46894E93DF067BFC474B9F9F006C561` |
-| SteedCheck.exe | `D54CF432E51B376B38F884299AACB5E511B1FD25811828811B16E346E07D97BE` |
+| SteedCheck-v1.3.2.zip | `C1503A29F28C09187928F23B53D4B3C1FBC45C993B753AEE5125B679F1F4E754` |
+| SteedCheck.exe | `5DB4020850E4C8E57FDC073D916354049C47AA5D1E1CC168FF0FDD3B8F00A90E` |
 
 ## Compare without running the application
 
-1. Build the tag using the [instructions in the README](README.md#build-from-source). Keep the original distribution ZIP separate from your build directory.
+1. Build the source archive using the [instructions in the README](README.md#build-from-source). Keep the original distribution ZIP separate from your build directory.
 2. Open PowerShell 7.2 or later at the repository root. Adjust the ZIP path below to point to the original distribution.
 3. Run the checks below. The first command prints the distribution archive's raw hash. Check it against the table. The second check verifies the original executable hash and compares the rebuilt file to it.
 
 ```powershell
-$archive = '..\SteedCheck-v1.3.1.zip'
+$archive = '..\SteedCheck-v1.3.2.zip'
 Get-FileHash -LiteralPath $archive -Algorithm SHA256
-.\Verification\VerifyBinary.ps1 -Archive $archive -Rebuilt (Resolve-Path .\SteedCheck.exe).Path -Expected 'D54CF432E51B376B38F884299AACB5E511B1FD25811828811B16E346E07D97BE'
+.\Verification\VerifyBinary.ps1 -Archive $archive -Rebuilt (Resolve-Path .\SteedCheck.exe).Path -Expected '5DB4020850E4C8E57FDC073D916354049C47AA5D1E1CC168FF0FDD3B8F00A90E'
 ```
 
 The [comparison script](Verification/VerifyBinary.ps1) reads the PE and .NET metadata as data. It does not launch either executable. It checks that the distribution contains exactly SteedCheck.exe and README.md, then compares the full executable images in memory after excluding three compiler-generated fields.

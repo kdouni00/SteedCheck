@@ -1,10 +1,16 @@
-# SteedCheck 1.3.1
+# SteedCheck 1.3.2
 
 SteedCheck helps players of [Find Steed](https://www.nexusmods.com/baldursgate3/mods/27081) check for a shared character animation conflict in Baldur's Gate 3. It runs offline on 64-bit Windows. The interface supports English and Simplified Chinese.
 
 **Try a scan if** your rider stands on the saddle, the riding pose disappears, or changing load order fixes one mod’s animations while breaking another’s. If riding works normally, you can skip this tool.
 
 > **Scanning is read-only. Merging is irreversible.** Confirming a merge replaces your local Find Steed package and changes its name. SteedCheck keeps no backup. To restore the original, remove the Compatible Version and reinstall Find Steed from [Main Files](https://www.nexusmods.com/baldursgate3/mods/27081?tab=files).
+
+## Changes in 1.3.2
+
+When another mod uses the maximum package priority (255), SteedCheck can now try the merge at the same priority. It still checks the complete graph and asks for confirmation. Both packages can have priority 255, so BG3 may still load the other blueprint. All lower input priorities keep the previous behavior.
+
+SteedCheck always creates `FindSteed-Ride - Compatible Version.pak`. If the riding pose is still missing after a priority tie, adding a few “!” (ASCII 33) characters to the start of the merged filename may help. Close BG3 and the mod manager before renaming, then refresh the mod manager.
 
 ## Changes in 1.3.1
 
@@ -13,18 +19,13 @@ SteedCheck helps players of [Find Steed](https://www.nexusmods.com/baldursgate3/
 - Limit XML depth, decompression sizes and graph parsing work.
 - Keep the original and staging files locked during the write. Verify the output before retiring the original, and stop if the destination already exists.
 
-For the earlier submission, see [v1.3.0](https://github.com/kdouni00/SteedCheck/tree/v1.3.0). The two tags contain version-specific source, build scripts and tests.
+For the previous release, see [v1.3.1](https://github.com/kdouni00/SteedCheck/tree/v1.3.1).
 
 ## Build from source
 
 You need Windows x64, PowerShell and .NET Framework 4.8. The build uses the Framework64 C# compiler installed with Windows. No game files, mod packages, package restore or administrator privileges are required to compile.
 
-1. Download the [v1.3.1 source ZIP](https://github.com/kdouni00/SteedCheck/archive/refs/tags/v1.3.1.zip) and extract it into an empty directory, or clone the exact tag with Git.
-
-   ```powershell
-   git clone --branch v1.3.1 --depth 1 https://github.com/kdouni00/SteedCheck.git SteedCheck-1.3.1
-   Set-Location .\SteedCheck-1.3.1
-   ```
+1. Extract `SteedCheck-Source-v1.3.2.zip` into an empty directory.
 
 2. Open PowerShell in the directory containing [build.ps1](build.ps1). Check for the compiler and run the build.
 
@@ -45,7 +46,7 @@ You need Windows x64, PowerShell and .NET Framework 4.8. The build uses the Fram
 1. Enable the mods you plan to use and export your load order. Close the game and mod manager.
 2. Run SteedCheck outside your Mods folder. The initial scan is automatic. For a read-only check from PowerShell, run `.\SteedCheck.exe --check`.
 3. If the tool reports **No active graph conflict**, close it. For an incomplete scan, multiple active overrides or an incompatible graph, review the message before proceeding.
-4. Only when you see **Ready to merge**, select **Merge permanently** if you want the change. Check the read-only input, the package to replace and the new file name. Confirm with **Yes**.
+4. Check the read-only input, the package to replace and the output filename. Tick the confirmation box, then select **Merge permanently** or **Try merging (irreversible)**. The merge starts immediately and the result appears in the same window.
 5. Refresh the mod manager. Keep only one Find Steed enabled. The merged file is `FindSteed-Ride - Compatible Version.pak`. Leave the other mod enabled.
 
 Before updating either input or disabling the other mod, remove the merged package and reinstall the original Find Steed. Scan again if needed. Never distribute the merged file. It contains data from locally installed mods.

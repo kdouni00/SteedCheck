@@ -37,8 +37,8 @@ internal sealed partial class Compatibility {
         return group==1?index-32768:index;
     }
     internal static int Priority(int other){
-        Require(other>=0 && other<255,"对方包优先级已到上限。","No higher package priority is available.");
-        return Math.Max(34,other+1);
+        Require(other>=0 && other<=byte.MaxValue,"包优先级无效。","Invalid package priority.");
+        return other==byte.MaxValue ? byte.MaxValue : Math.Max(34,other+1);
     }
     Compatibility(byte[] own,byte[] other){
         src=new Graph(own).Root;
